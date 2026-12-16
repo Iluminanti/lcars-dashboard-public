@@ -1,0 +1,412 @@
+<!doctype html><meta charset="utf-8"><title>LCARS independent boot fixture</title>
+<style>html,body{margin:0;background:#000}body{width:800px}lcars-console-v26r22{width:800px}</style>
+<body>
+<script src="../www/lcars-console-v2.6.js"></script>
+<script>
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const checks=[];
+function check(ok,label){checks.push({label,ok:!!ok});if(!ok)throw new Error(label);}
+const sections=['.frame-map','.rail','.masthead','.telemetry','.systems','.aux','.commands','.footer'];
+function style(card,selector){return getComputedStyle(card.shadowRoot.querySelector(selector));}
+function clickFrame(card,index=3){
+ card.shadowRoot.querySelector(`.frame-section[data-section="${index}"] .frame-rail`).dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true}));
+}
+function alertPaint(card){return getComputedStyle(card.shadowRoot.querySelector('.frame-rail'),'::before');}
+function opacityOnly(animation){
+ return animation?.effect.getKeyframes().every(frame=>
+  frame.opacity!==undefined&&Object.keys(frame).every(key=>['opacity','offset','computedOffset','easing','composite'].includes(key)));
+}
+function visible(card){return sections.every(selector=>{const css=style(card,selector);return css.visibility==='visible'&&Number(css.opacity)===1;});}
+function liveStates(extra={}){return {
+ 'light.example_kiosk_screen':{state:'on',attributes:{}},
+ 'sensor.example_butler_monitoring_status':{state:'live',attributes:{}},
+ 'sensor.example_butler_air_node':{state:'ok',attributes:{monitor_type:'watchdog',friendly_name:'Example Butler Air Node'}},
+ 'sensor.system_monitor_processor_use':{state:'36',attributes:{}},
+ 'sensor.system_monitor_memory_usage':{state:'41.7',attributes:{}},
+ 'sensor.system_monitor_processor_temperature':{state:'46.3',attributes:{}},
+ 'binary_sensor.example_kiosk_connectivity':{state:'on',attributes:{}},
+ 'sensor.example_kiosk_network_uptime':{state:new Date(Date.now()-450000).toISOString(),attributes:{}},
+ 'sensor.example_kiosk_android_version':{state:'Android 15',attributes:{}},
+ ...extra
+};}
+function previewStates(extra={}){
+ const state=(value,attributes={})=>({state:String(value),attributes});
+ const links=['light.example_light_1','light.example_light_2','light.example_light_3','light.led','switch.example_switch','switch.example_adaptive_lighting','switch.example_adaptive_brightness','switch.example_adaptive_color','switch.example_adaptive_sleep'];
+ return liveStates({
+  ...Object.fromEntries(links.map(id=>[id,state('on')])),
+  'sensor.average_home_temp':state('21.8'),'sensor.humidity':state('48.2'),'sensor.air_node_co2':state('1120'),
+  'weather.forecast_home':state('partlycloudy',{temperature:4.6}),
+  'climate.thermostat':state('heat'),'climate.versatile_thermostat':state('heat',{current_temperature:21.8,temperature:22,min_temp:16,max_temp:28,hvac_action:'heating',preset_mode:'comfort'}),
+  'sensor.sun_next_rising':state('2026-12-13T06:51:00Z'),'sensor.sun_next_setting':state('2026-12-12T15:02:00Z'),
+  'binary_sensor.example_window':state('off'),'media_player.example_media':state('idle'),...extra
+ });
+}
+function create(loader=Promise.resolve({createCardElement:()=>document.createElement('div')}),states=liveStates()){
+ window.loadCardHelpers=()=>loader;
+ const card=document.createElement('lcars-console-v26r22');
+ card.setConfig({cards:[]});
+ const callWS=async({type})=>{
+  if(type!=='zha/devices')throw new Error('Unexpected WebSocket request');
+  return [{nwk:0,device_type:'Coordinator',available:true},...Array.from({length:16},(_,i)=>({nwk:i+1,device_type:'EndDevice',available:i!==0}))];
+ };
+ card.hass={states,config:{time_zone:'UTC'},callWS};return card;
+}
+function setHidden(hidden){
+ Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+ document.dispatchEvent(new Event('visibilitychange'));
+}
+function setScreen(card,state){
+ card.hass={states:liveStates({'light.example_kiosk_screen':{state,attributes:{}}}),config:{time_zone:'UTC'}};
+}
+function preBlackened(card){
+ const board=style(card,'.portrait');
+ return board.visibility==='hidden'&&board.opacity==='0'&&getComputedStyle(card).backgroundColor==='rgb(0, 0, 0)';
+}
+window.bootTests=(async()=>{
+ if(new URLSearchParams(location.search).has('preview')){const card=create(undefined,previewStates());document.body.append(card);window.preview=card;window.previewStarted=performance.now();if(!new URLSearchParams(location.search).has('alerts'))setTimeout(()=>{if(card.isConnected)card.hass={...card.hass,states:previewStates({'binary_sensor.example_window':{state:'on',attributes:{}},'sensor.system_monitor_processor_use':{state:'40',attributes:{}}})};},8500);return checks;}
+ window.kioskSatellite={platform:'kiosksatellite'};
+ if(new URLSearchParams(location.search).has('reduced')){
+  const card=create();document.body.append(card);await sleep(30);
+  check(visible(card),'reduced motion: dashboard immediately visible');
+  check(!card._bootTimer&&!card._bootFailsafe&&!card._terminalTimer,'reduced motion: both boot sequences skipped');
+  check(card.shadowRoot.querySelector('.terminal-value').textContent==='36%','reduced motion: live telemetry remains visible');
+  check(card._relayCount==='15/16','relay count is ready before the first Subspace Link display');
+  card._setTerminalPage(1,false);
+  await card._refreshRelayNetwork();
+  const subspaceRows=[...card.shadowRoot.querySelectorAll('.terminal-row')];
+  const subspaceValues=()=>subspaceRows.map(row=>row.querySelector('.terminal-value').textContent);
+  check(subspaceRows.map(row=>row.querySelector('.terminal-label').textContent).join('|')==='COMM LINK|CARRIER LOCK|RELAY NETWORK|ANDROID PLATFORM'&&subspaceValues().join('|')==='CONNECTED|07 MIN|15/16|DATA','Subspace Link shows short relay count without the coordinator');
+  card._relayCheckedAt=0;
+  card.hass={states:liveStates({'binary_sensor.example_kiosk_connectivity':{state:'off',attributes:{}}}),config:{time_zone:'UTC'},callWS:async()=>{throw new Error('ZHA unavailable');}};
+  await sleep(0);
+  check(subspaceValues().join('|')==='OFFLINE|NO DATA|NO DATA|DATA','Subspace Link handles disconnected kiosk and unavailable ZHA');
+  card.hass={states:liveStates({'sensor.example_kiosk_network_uptime':{state:new Date(Date.now()-30000).toISOString(),attributes:{}}}),config:{time_zone:'UTC'}};
+  check(subspaceValues().join('|')==='CONNECTED|00 MIN|NO DATA|DATA','Carrier Lock resets to the new connection uptime');
+  card._setTerminalPage(0,false);
+  const reducedBoard=card.shadowRoot.querySelector('.portrait');
+  clickFrame(card);
+  check(!card._frameWave?.length,'reduced motion: tapping frame does not animate');
+  card.hass={states:liveStates({'sensor.example_butler_air_node':{state:'problem',attributes:{monitor_type:'watchdog'}}}),config:{time_zone:'UTC'}};
+  check(reducedBoard.dataset.alert==='red'&&alertPaint(card).backgroundColor==='rgb(217, 79, 79)','reduced motion: red alert remains visible without animation');
+  clickFrame(card);
+  check(reducedBoard.dataset.alertMuted==='true'&&!card._frameWave?.length&&!reducedBoard.classList.contains('terminal-shifting'),'reduced motion: alert can be acknowledged without a rewrite animation');
+  card.hass={states:liveStates(),config:{time_zone:'UTC'}};
+  card.shadowRoot.getElementById('access-title').click();
+  check(card.shadowRoot.querySelector('.terminal-egg-art').textContent.startsWith('### ###  #')&&getComputedStyle(card.shadowRoot.querySelector('.terminal-egg-art span')).animationName==='none','reduced motion: easter egg has no typing animation');
+  setHidden(true);
+  check(preBlackened(card),'reduced motion: hidden page is prepared');
+  setHidden(false);delete document.hidden;
+  check(visible(card)&&!card._bootStartDelay,'reduced motion: returning to the page immediately restores dashboard');
+  setScreen(card,'off');
+  check(preBlackened(card)&&reducedBoard.inert,'reduced motion: screen off blanks the dashboard');
+  setScreen(card,'on');
+  check(visible(card)&&!reducedBoard.inert&&!card._bootStartDelay,'reduced motion: screen wake is immediate');
+  card.remove();return checks;
+ }
+ const card=create();document.body.append(card);
+ const yellowBoot=create(undefined,liveStates({'sensor.air_node_co2':{state:'1278',attributes:{}}}));
+ document.body.append(yellowBoot);
+ const yellowBoard=yellowBoot.shadowRoot.querySelector('.portrait');
+ const board=card.shadowRoot.querySelector('.portrait');
+ const footerFrame=card.shadowRoot.querySelector('.frame-section[data-section="6"]');
+ check(footerFrame.querySelector('.frame-rail')&&footerFrame.querySelectorAll('.frame-bar').length===2,'bottom spine and both bars share the same communication pulse');
+ check(!!card._bootStartDelay,'startup begins from black');
+ await sleep(350);
+ check(board.classList.contains('booting')&&board.classList.contains('terminal-booting'),'dashboard and terminal start independently');
+ check(card.shadowRoot.querySelector('.terminal-label').textContent==='INITIATING...','terminal starts with initialization');
+ const timer=card._bootTimer;card.hass={...card.hass,states:liveStates()};
+ check(card._bootTimer===timer,'ordinary HA update does not restart boot');
+ await sleep(1600);
+ check(board.classList.contains('online')&&!board.inert,'dashboard becomes interactive before terminal finishes');
+ check(board.classList.contains('terminal-booting'),'terminal continues independently');
+ check(card._relayCount==='15/16','Zigbee data can be ready before the terminal finishes');
+ check(alertPaint(yellowBoot).opacity==='0'&&style(yellowBoot,'.terminal-alert').display==='none','known yellow waits for the boot terminal');
+ const anchors=[...card.shadowRoot.querySelectorAll('.terminal-label')].map(e=>{const r=e.getBoundingClientRect();return [r.left,r.top]});
+ await sleep(3000);
+ check(card.shadowRoot.querySelector('.terminal-boot-ref').textContent==='ACCESS GRANTED','terminal confirms initialization');
+ const rewriteEvents=[];
+ card.shadowRoot.querySelectorAll('.terminal-label').forEach((label,index)=>{
+  label.addEventListener('animationstart',()=>rewriteEvents.push('start'+index),{once:true});
+  label.addEventListener('animationend',()=>rewriteEvents.push('end'+index),{once:true});
+ });
+ let yellowOpacity;
+ const handoff=new MutationObserver(()=>{
+  if(!yellowBoard.classList.contains('terminal-online'))return;
+  yellowOpacity=alertPaint(yellowBoot).opacity;
+  handoff.disconnect();
+ });
+ handoff.observe(yellowBoard,{attributes:true,attributeFilter:['class']});
+ await sleep(2100);
+ check(Number(yellowOpacity)<1&&alertPaint(yellowBoot).opacity==='1','boot-to-yellow fades in the frame');
+ check(style(yellowBoot,'.terminal-alert').display==='flex'&&yellowBoot.shadowRoot.getElementById('alert-reason').textContent==='HIGH CO2','boot hands off to the active CO₂ alert');
+ const alertFrame=yellowBoard.querySelector('.frame-map');
+ const pulse=alertFrame.getAnimations().find(animation=>animation.animationName==='lcars-alert-pulse');
+ check(opacityOnly(pulse),'yellow alert pulses the frame as one layer while its color stays fixed');
+ clickFrame(yellowBoot);
+ check(yellowBoot.shadowRoot.querySelector('.portrait')===yellowBoard&&yellowBoard.classList.contains('online')&&
+   yellowBoard.dataset.alertMuted==='true'&&getComputedStyle(alertFrame).animationName==='none',
+   'acknowledging yellow stops the frame pulse and keeps the existing dashboard online');
+ yellowBoot.remove();
+ check(board.classList.contains('terminal-online'),'terminal completes and shows data');
+ check(rewriteEvents.join(',')==='start0,end0,start1,end1,start2,end2,start3,end3','boot rewrite finishes each row before starting the next');
+ check([...card.shadowRoot.querySelectorAll('.terminal-label')].every((e,i)=>{const r=e.getBoundingClientRect();return Math.abs(r.left-anchors[i][0])<0.5&&Math.abs(r.top-anchors[i][1])<0.5}),'terminal labels retain their positions through transition');
+ const terminal=card.shadowRoot.querySelector('.system-terminal').getBoundingClientRect(),eyebrow=card.shadowRoot.querySelector('.eyebrow').getBoundingClientRect(),heading=card.shadowRoot.querySelector('.masthead h1').getBoundingClientRect();
+ const telemetry=card.shadowRoot.querySelector('.telemetry').getBoundingClientRect();
+ const lastLabel=card.shadowRoot.querySelector('.terminal-row:last-child .terminal-label').getBoundingClientRect();
+ check(Math.abs(terminal.left-telemetry.left)<1&&Math.abs(terminal.top-eyebrow.top)<1&&Math.abs(lastLabel.bottom-heading.bottom)<2,'terminal aligns with the telemetry column and LCARS masthead');
+ const textLines=[card.shadowRoot.querySelector('.terminal-heading'),...card.shadowRoot.querySelectorAll('.terminal-row')];
+ const centers=textLines.map(e=>{const r=e.getBoundingClientRect();return (r.top+r.bottom)/2});
+ const gaps=centers.slice(1).map((y,i)=>y-centers[i]);
+ check(Math.max(...gaps)-Math.min(...gaps)<0.6,'heading and data rows have equal vertical spacing');
+ const terminalRows=[...card.shadowRoot.querySelectorAll('.terminal-row')];
+ const checkPageRewrite=async(index,title,expectedValue)=>{
+  card._setTerminalPage(index,true);
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const clips=terminalRows.map(row=>row.querySelector('.terminal-label').getAnimations().find(animation=>animation.animationName==='lcars-terminal-reveal'));
+  const timing=clips.map(animation=>animation?.effect.getComputedTiming());
+  check(timing.every((row,i)=>row&&(!i||timing[i-1].endTime<=row.delay)),title+' types complete labels from top to bottom');
+  const third=terminalRows[2],fourth=terminalRows[3],number=third.querySelector('.terminal-value');
+  const rows=[third,fourth].map(row=>row.getAnimations().find(animation=>animation.animationName==='lcars-section-fade'));
+  const animations=[clips[2],...rows];
+  const saved=animations.map(animation=>animation.currentTime);
+  try{
+   const time=timing[2].delay+25;
+   animations.forEach(animation=>animation.currentTime=time);
+   check(Number(getComputedStyle(third).opacity)===1&&Number(getComputedStyle(fourth).opacity)===0&&
+     getComputedStyle(third).clipPath==='none'&&getComputedStyle(number).clipPath==='none'&&
+     number.textContent===expectedValue&&getComputedStyle(clips[2].effect.target).clipPath!=='none',
+     title+' shows the third value when its label is still typing');
+  }finally{animations.forEach((animation,i)=>animation.currentTime=saved[i]);}
+  const indicators=terminalRows.map(row=>row.querySelector('.terminal-indicator').getAnimations().find(animation=>animation.animationName==='lcars-data-pulse'));
+  check(indicators.every((animation,i)=>opacityOnly(animation)&&animation.effect.getTiming().delay===timing[i].delay),
+    title+' starts indicator pulses with their rows');
+  return indicators.at(-1);
+ };
+ const horizontalGaps=terminalRows.map(row=>{const code=row.querySelector('.terminal-code').getBoundingClientRect(),indicator=row.querySelector('.terminal-indicator').getBoundingClientRect(),label=row.querySelector('.terminal-label').getBoundingClientRect();return [indicator.left-code.right,label.left-indicator.right];});
+ check(horizontalGaps.every(([a,b])=>Math.abs(a-b)<0.1&&Math.abs(a-horizontalGaps[0][0])<0.1),'terminal code, status and text use matching gaps');
+ check(card.shadowRoot.querySelector('.terminal-value').textContent==='36%','terminal displays CPU data');
+ check(visible(card),'dashboard sections finish visible');
+ await checkPageRewrite(0,'Computer Core','46.3°C');
+ const alertState=(extra)=>{card.hass={states:liveStates(extra),config:{time_zone:'UTC'}};};
+ const alertText=(id)=>card.shadowRoot.getElementById('alert-'+id).textContent;
+ const battery={state:'problem',attributes:{monitor_type:'battery_group',friendly_name:'Example Butler Batteries automatic'}};
+ const twoBatteries={...battery,attributes:{...battery.attributes,active_count:2}};
+ const update={state:'problem',attributes:{monitor_type:'update_group',active_count:3,friendly_name:'Example Butler Updates automatic'}};
+ const air={state:'problem',attributes:{monitor_type:'watchdog',friendly_name:'Example Butler Air Node'}};
+ const heating={state:'problem',attributes:{monitor_type:'heating',friendly_name:'Example Butler Heating watchdog'}};
+ alertState({'sensor.example_butler_updates_automatic':{...update,attributes:{...update.attributes,active_count:1}}});
+ check(alertText('reason')==='1 UPDATE PENDING'&&card.shadowRoot.getElementById('alert-secondary').hidden,'one update uses singular text and one detail row');
+ alertState({'sensor.example_butler_updates_automatic':update});
+ check(board.dataset.alert==='yellow'&&alertText('reason')==='3 UPDATES PENDING'&&!alertText('overflow'),'multiple updates share one yellow alert row');
+ alertState({'sensor.example_butler_updates_automatic':update,'sensor.example_butler_batteries_automatic':twoBatteries});
+ check(alertText('reason')==='3 UPDATES PENDING'&&alertText('detail')==='2 LOW BATTERIES'&&!alertText('overflow'),'two named groups fit without an other-issues count');
+ alertState({'sensor.example_butler_updates_automatic':update,'sensor.air_node_co2':{state:'1100',attributes:{}},'sensor.example_butler_batteries_automatic':twoBatteries});
+ check(alertText('reason')==='HIGH CO2'&&alertText('detail')==='3 UPDATES PENDING'&&alertText('overflow')==='+2 OTHER ISSUES','CO2 ranks before maintenance and overflow counts only hidden issues');
+ alertState({'sensor.example_butler_updates_automatic':update,'sensor.example_butler_heating_watchdog':heating});
+ check(board.dataset.alert==='red'&&alertText('reason')==='HEATING WATCHDOG'&&alertText('detail')==='3 UPDATES PENDING','red reuses the grouped update summary');
+ alertState({'sensor.example_butler_updates_automatic':update,'sensor.example_butler_heating_watchdog':heating,'sensor.example_butler_air_node':air});
+ check(alertText('reason')==='AIR NODE'&&alertText('detail')==='HEATING WATCHDOG'&&alertText('overflow')==='+3 OTHER ISSUES','both serious issues are visible ahead of update overflow');
+ alertState({'sensor.example_butler_updates_automatic':update,'sensor.example_butler_media_update':{state:'problem',attributes:{monitor_type:'update',active_count:1}}});
+ check(board.dataset.alert==='yellow'&&alertText('reason')==='4 UPDATES PENDING','individual and grouped update monitors share one row');
+ alertState({'sensor.example_butler_batteries_automatic':{...battery,attributes:{...battery.attributes,serious:true}}});
+ check(board.dataset.alert==='red','configured serious monitor produces red');
+ alertState({'sensor.example_butler_air_node':{...air,attributes:{...air.attributes,serious:false}}});
+ check(board.dataset.alert==='yellow','explicit ordinary setting overrides legacy red');
+ alertState({'sensor.example_butler_batteries_automatic':battery});
+ check(board.dataset.alert==='yellow'&&alertText('reason')==='1 LOW BATTERY','Butler battery problem produces yellow alert');
+ const frameSections=card.shadowRoot.querySelectorAll('.frame-section');
+ check(frameSections.length===7&&[...frameSections].every(section=>getComputedStyle(section.querySelector('.frame-rail'),'::before').color===style(card,'.frame-map').color),'alert color is shared by all frame sections');
+ check(style(card,'.frame-section').animationName==='none'&&style(card,'.frame-section').opacity==='1',
+   'active alert leaves the section fully opaque for the shared frame pulse');
+ const alertTitle=card.shadowRoot.getElementById('alert-title'),alertAnimation=alertTitle.getAnimations()[0];
+ check(getComputedStyle(alertTitle).animationName==='lcars-terminal-reveal'&&getComputedStyle(card.shadowRoot.getElementById('alert-reason')).animationName==='lcars-terminal-reveal','alert uses the terminal rewrite animation');
+ let alertMutations=0;const alertObserver=new MutationObserver(records=>alertMutations+=records.length);alertObserver.observe(card.shadowRoot.querySelector('.terminal-alert'),{subtree:true,childList:true,characterData:true});
+ alertState({'sensor.example_butler_batteries_automatic':battery});await sleep(20);alertObserver.disconnect();
+ check(alertTitle.getAnimations()[0]===alertAnimation&&alertMutations===0,'unchanged alert neither restarts its rewrite nor replaces its text');
+ alertState({'sensor.example_butler_batteries_automatic':battery,'sensor.example_butler_heating_watchdog':heating});
+ check(board.dataset.alert==='red'&&card.shadowRoot.getElementById('alert-reason').textContent==='HEATING WATCHDOG','heating watchdog has red priority over other Butler problems');
+ alertState({'sensor.example_butler_batteries_automatic':battery,'sensor.example_butler_air_node':air});
+ check(board.dataset.alert==='red'&&alertText('reason')==='AIR NODE'&&alertText('detail')==='1 LOW BATTERY','Air Node red alert takes priority and names the secondary problem');
+ clickFrame(card);
+ check(board.dataset.alertMuted==='true'&&getComputedStyle(card.shadowRoot.querySelector('.terminal-alert')).display==='none'&&card.shadowRoot.getElementById('alert-ack').textContent==='RED ALERT / ACK','frame tap visually acknowledges alert');
+ await sleep(50);check(board.classList.contains('terminal-shifting'),'acknowledging alert rewrites terminal data');
+ alertState({'sensor.example_butler_batteries_automatic':battery,'sensor.example_butler_air_node':air});check(board.dataset.alertMuted==='true','same incident remains visually acknowledged');
+ alertState({'sensor.example_butler_batteries_automatic':twoBatteries,'sensor.example_butler_air_node':air});
+ check(board.dataset.alertMuted==='false'&&alertText('detail')==='2 LOW BATTERIES','additional issue in a Butler group restores alert and updates count');
+ clickFrame(card);
+ alertState({'sensor.example_butler_batteries_automatic':battery,'sensor.example_butler_air_node':air,'sensor.air_node_co2':{state:'1100',attributes:{}}});check(board.dataset.alertMuted==='false'&&board.dataset.alert==='red','new issue restores alert');
+ alertState({'sensor.example_butler_batteries_automatic':battery});check(board.dataset.alert==='yellow','yellow remains after red resolves');
+ const accessTitle=card.shadowRoot.getElementById('access-title');
+ accessTitle.click();
+ check(!board.classList.contains('terminal-egg'),'unacknowledged yellow alert takes priority over the easter egg');
+ clickFrame(card);
+ accessTitle.click();
+ check(board.dataset.alertMuted==='true'&&board.classList.contains('terminal-egg'),'acknowledged yellow alert allows the easter egg');
+ alertState({'sensor.example_butler_batteries_automatic':twoBatteries});
+ check(board.dataset.alertMuted==='false'&&!board.classList.contains('terminal-egg'),'new yellow alert interrupts the easter egg');
+ alertState({'sensor.example_butler_monitoring_status':{state:'unavailable',attributes:{}}});check(board.dataset.alert==='unknown'&&card.shadowRoot.getElementById('alert-reason').textContent==='BUTLER UNAVAILABLE','unavailable Butler does not appear healthy');
+ alertState({'sensor.example_butler_air_node':{state:'unknown',attributes:{monitor_type:'watchdog'}}});check(board.dataset.alert==='unknown'&&card.shadowRoot.getElementById('alert-reason').textContent==='MONITOR UNVERIFIED','unverified monitor does not appear healthy');
+ alertState({'sensor.air_node_co2':{state:'1000',attributes:{}}});check(board.dataset.alert==='yellow','high CO2 produces yellow alert');
+ alertState({});check(board.dataset.alert==='normal','alert clears when problems resolve');
+ await sleep(50);check(board.classList.contains('terminal-shifting'),'resolved alert rewrites terminal data');
+ const egg=card.shadowRoot.querySelector('.terminal-egg-art'),terminalBounds=card.shadowRoot.querySelector('.system-terminal').getBoundingClientRect();
+ card.shadowRoot.getElementById('access-title').click();
+ const midpointX=rect=>(rect.left+rect.right)/2,midpointY=rect=>(rect.top+rect.bottom)/2;
+ const centered=(rect,frame)=>Math.abs(midpointX(rect)-midpointX(frame))<1&&Math.abs(midpointY(rect)-midpointY(frame))<1;
+ const wordFits=()=>[...egg.children].every(line=>{
+   const rect=line.getBoundingClientRect();
+   return rect.left>=terminalBounds.left&&rect.right<=terminalBounds.right&&Math.abs(midpointX(rect)-midpointX(terminalBounds))<1;
+ })&&centered(egg.getBoundingClientRect(),terminalBounds);
+ check(egg.textContent.startsWith('### ###  #')&&egg.children.length===5&&wordFits(),'ASCII STARFLEET fits and is centered in the terminal');
+ check(getComputedStyle(egg.querySelector('span')).animationName==='lcars-terminal-reveal','easter egg uses the terminal rewrite animation');
+ await sleep(875);
+ check(egg.textContent.startsWith('### ### #   # #   #')&&egg.children.length===5&&wordFits(),'ASCII COMMAND fits and is centered in the terminal');
+ await sleep(775);
+ const emblemLines=[...egg.children];
+ const emblemStar=egg.querySelector('.terminal-egg-star');
+ check(getComputedStyle(emblemStar).visibility==='hidden','Starfleet outline appears before the star');
+ const backslash=String.fromCharCode(92);
+ const emblem=['    ^    ','   / '+backslash+'   ','  / * '+backslash+'  ',' /_/ '+backslash+'_'+backslash+' '];
+ check(egg.textContent===emblem.join('\n'),'Starfleet emblem preserves every ASCII character');
+ const lineRects=emblemLines.map(line=>line.getBoundingClientRect());
+ const mirror=char=>char==='/'?backslash:char===backslash?'/':char;
+ check(emblemLines.every(line=>line.style.width==='9ch'&&line.textContent===[...line.textContent].reverse().map(mirror).join(''))&&emblemLines[2].textContent[4]==='*','Starfleet emblem is symmetric on a nine-column grid');
+ check(lineRects.every(rect=>Math.abs(midpointX(rect)-midpointX(terminalBounds))<1)&&centered(egg.getBoundingClientRect(),terminalBounds),'Starfleet emblem is centered in the terminal');
+ await sleep(850);
+ check(getComputedStyle(emblemStar).visibility==='visible'&&getComputedStyle(emblemStar).animationName==='lcars-egg-star','Starfleet star appears last with a single pulse');
+ check(emblemLines.every(line=>getComputedStyle(line).clipPath==='none'),'finished emblem leaves all glyphs unclipped');
+ card.hass={states:liveStates({'sensor.system_monitor_processor_use':{state:'39',attributes:{}}}),config:{time_zone:'UTC'}};
+ await sleep(2550);check(!board.classList.contains('terminal-egg')&&card.shadowRoot.querySelector('.terminal-value').textContent==='39%','easter egg returns to current data');
+ const br=board.getBoundingClientRect();
+ clickFrame(card,3);
+ check(card._frameWave?.length===7&&card._frameWave[3].effect.getTiming().delay===0&&card._frameWave[2].effect.getTiming().delay===160&&card._frameWave[4].effect.getTiming().delay===160,'lower color of section 03 starts its own wave');
+ clickFrame(card,2);
+ check(card._frameWave[2].effect.getTiming().delay===0&&card._frameWave[3].effect.getTiming().delay===160,'upper color of section 03 starts its own wave');
+ const ambient=card.shadowRoot.querySelector('.frame-section').getAnimations().find(animation=>animation.animationName==='lcars-bus-0');
+ const tap=card._frameWave[2];
+ check([ambient,tap].every(animation=>opacityOnly(animation)&&Math.min(...animation.effect.getKeyframes().map(frame=>Number(frame.opacity)))===0.88),
+   'ambient and tap-triggered frame pulses use opacity and peak at 12 percent dimming');
+ const priorWave=card._frameWave;
+ board.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,clientX:br.left+br.width*300/800,clientY:br.top+br.height*500/1200}));
+ check(card._frameWave===priorWave,'tap in empty interior does not trigger a frame wave');
+ let moreInfo=false;card.addEventListener('hass-more-info',()=>moreInfo=true,{once:true});card.shadowRoot.getElementById('co2-box').click();
+ check(moreInfo&&card._frameWave===priorWave,'entity controls keep their normal action');
+ const clock=card.shadowRoot.getElementById('clock'),title=card.shadowRoot.querySelector('.masthead h1'),terminalBox=card.shadowRoot.querySelector('.system-terminal');
+ clock.textContent='11:11:11';const firstLeft=title.getBoundingClientRect().left,terminalLeft=terminalBox.getBoundingClientRect().left;
+ clock.textContent='00:00:00';check(Math.abs(title.getBoundingClientRect().left-firstLeft)<0.1&&Math.abs(terminalBox.getBoundingClientRect().left-terminalLeft)<0.1,'clock changes keep heading and terminal anchored');
+ check(clock.getBoundingClientRect().left>=title.getBoundingClientRect().right,'clock does not overlap heading');
+ const thermalStates=liveStates({'climate.thermostat':{state:'heat',attributes:{}},'climate.versatile_thermostat':{state:'heat',attributes:{preset_mode:'comfort',hvac_action:'idle'}},'input_datetime.thermostat_manual_override_until':{state:'valid',attributes:{timestamp:Math.floor(Date.now()/1000)-10}},'binary_sensor.example_window':{state:'off',attributes:{}}});
+ card.hass={states:thermalStates,config:{time_zone:'UTC'}};
+ check(card.shadowRoot.getElementById('thermal-mode').textContent==='THERMAL CONTROL'&&card.shadowRoot.getElementById('window').textContent==='COMFORT','thermal footer shows label and real preset');
+ card.hass={states:{...thermalStates,'input_datetime.thermostat_manual_override_until':{state:'valid',attributes:{timestamp:Math.floor(Date.now()/1000)+3600}},'binary_sensor.example_window':{state:'on',attributes:{}},'binary_sensor.example_kiosk_connectivity':{state:'off',attributes:{}}},config:{time_zone:'UTC'}};
+ check(card.shadowRoot.getElementById('window').textContent==='WINDOW OPEN'&&card.shadowRoot.getElementById('window').dataset.alert==='true','open window has priority and alert color');
+ check(card.shadowRoot.getElementById('terminal-ref').textContent==='WINDOW OPEN','real window transition creates a terminal notice');
+ card._setTerminalPage(1,false);
+ check(card.shadowRoot.getElementById('terminal-ref').textContent==='WINDOW OPEN','page rotation preserves active notice');
+ await sleep(4100);
+ check(card.shadowRoot.getElementById('terminal-ref').textContent==='TABLET LINK LOST','simultaneous events are displayed in order');
+ card._setTerminalPage(0,false);
+ card.hass={states:{...thermalStates,'input_datetime.thermostat_manual_override_until':{state:'valid',attributes:{timestamp:Math.floor(Date.now()/1000)+3600}}},config:{time_zone:'UTC'}};
+ check(card.shadowRoot.getElementById('window').textContent==='MANUAL OVERRIDE','active manual hold has priority over preset');
+ card.hass={states:liveStates({'sensor.average_home_temp':{state:'21.2',attributes:{}}}),config:{time_zone:'UTC'}};
+ card.hass={states:liveStates({'sensor.average_home_temp':{state:'21.3',attributes:{}}}),config:{time_zone:'UTC'}};
+ check(card.shadowRoot.getElementById('temperature').getAnimations().some(opacityOnly),'changed telemetry gets a brief opacity pulse');
+ check(card.shadowRoot.getElementById('clock').getAnimations().length===0,'clock updates do not trigger response animations');
+ const updated=liveStates({'sensor.system_monitor_processor_use':{state:'40',attributes:{}}});
+ card.hass={states:updated,config:{time_zone:'UTC'}};
+ check(card.shadowRoot.querySelector('.terminal-value').textContent==='40%','updated CPU data is displayed');
+ check(card.shadowRoot.querySelector('.terminal-row').classList.contains('data-pulse'),'changed terminal value pulses immediately');
+ const indicator=terminalRows[0].querySelector('.terminal-indicator');
+ const value=terminalRows[0].querySelector('.terminal-value');
+ check(indicator.getAnimations().some(opacityOnly)&&value.getAnimations().some(opacityOnly),
+   'terminal readout and indicator pulse through opacity alone');
+ check(LCARS_BUS_TIMELINE.length===7&&LCARS_BUS_TIMELINE.every((events,i)=>i===0||events[0]>LCARS_BUS_TIMELINE[i-1][0])&&LCARS_BUS_TIMELINE.every((events,i)=>i===0||events[1]<LCARS_BUS_TIMELINE[i-1][1]),'frame sections pass a pulse down and back up');
+ card.hass={states:liveStates({'sensor.air_node_co2':{state:'1000',attributes:{}}}),config:{time_zone:'UTC'}};
+ const co2=card.shadowRoot.getElementById('co2-box');
+ check(co2.dataset.warning==='true'&&getComputedStyle(co2.querySelector('.number')).animationName==='lcars-heat','high CO2 uses the heating pulse');
+ card.hass={states:liveStates({'sensor.air_node_co2':{state:'999',attributes:{}}}),config:{time_zone:'UTC'}};
+ check(co2.dataset.warning==='false','CO2 below threshold clears warning');
+ card.hass={states:liveStates({'sensor.air_node_co2':{state:'unavailable',attributes:{}}}),config:{time_zone:'UTC'}};
+ check(co2.dataset.warning==='false','unavailable CO2 does not show high warning');
+ const lastPulse=await checkPageRewrite(1,'Subspace Link','15/16');
+ await lastPulse.finished;
+ check(lastPulse.playState==='finished','last terminal indicator completes its pulse before cleanup');
+ check(card.shadowRoot.querySelectorAll('.terminal-value')[3].textContent==='DATA','Android joke is displayed');
+ const sunrise=card.shadowRoot.getElementById('sunrise'),sunset=card.shadowRoot.getElementById('sunset');
+ const footerScale=board.getBoundingClientRect().width/board.offsetWidth;
+ const commandColumns=[...card.shadowRoot.querySelectorAll('.command-grid > div')];
+ const footerColumns=[...card.shadowRoot.querySelectorAll('.footer > div')];
+ const footerNumbers=[sunrise,sunset,card.shadowRoot.getElementById('weather')];
+ const closeEnough=(actual,expected)=>Math.abs(actual-expected)<footerScale*0.2;
+ const numberAlignment=()=>footerNumbers.every((value,index)=>
+   closeEnough(value.getBoundingClientRect().right,commandColumns[index].getBoundingClientRect().right-24*footerScale));
+ const sunStates={'sensor.sun_next_rising':{state:'2026-12-14T06:34:00Z',attributes:{}},'sensor.sun_next_setting':{state:'2026-12-14T14:53:00Z',attributes:{}}};
+ const weatherState=state=>({state,attributes:{}});
+ card.hass={states:liveStates({...sunStates,'weather.forecast_home':weatherState('cloudy')}),config:{time_zone:'UTC'}};
+ check(sunrise.textContent==='06:34'&&sunset.textContent==='14:53','footer reports local sunrise and sunset times');
+ check(footerColumns.every((cell,index)=>{
+   const bounds=cell.getBoundingClientRect(),pill=commandColumns[index].getBoundingClientRect();
+   return closeEnough(bounds.left,pill.left)&&closeEnough(bounds.right,pill.right);
+ }),'footer columns align with command card edges');
+ check(footerColumns[2].firstElementChild.textContent==='SURFACE'&&numberAlignment()&&footerColumns.every((cell,index)=>
+   closeEnough(cell.firstElementChild.getBoundingClientRect().left,commandColumns[index].getBoundingClientRect().left+24*footerScale)),
+   'footer labels, times and weather use the same insets as the command cards');
+ const centerY=element=>{const rect=element.getBoundingClientRect();return (rect.top+rect.bottom)/2;};
+ check(footerColumns.every((cell,index)=>
+   closeEnough(centerY(footerNumbers[index]),centerY(cell))&&
+   closeEnough(centerY(cell.firstElementChild),centerY(cell)-3*footerScale)),
+   'footer labels sit higher without moving the centered values');
+ card.hass={states:liveStates({...sunStates,'sensor.sun_next_rising':{state:'unavailable',attributes:{}},
+   'weather.forecast_home':weatherState('lightning-rainy')}),config:{time_zone:'UTC'}};
+ check(sunrise.textContent==='—'&&numberAlignment(),'long weather and a missing time leave footer alignment fixed');
+ check(board.classList.contains('online'),'sleep begins with an already painted dashboard');
+ setScreen(card,'off');
+ check(!document.hidden&&preBlackened(card)&&board.inert,'screen off blanks the existing dashboard before waking, even with a visible page');
+ check(!card._bootStartDelay&&!card._terminalRotateTimer,'sleep cancels work left from the previous boot');
+ setScreen(card,'unavailable');
+ check(preBlackened(card),'an unavailable screen reading does not undo standby');
+ setScreen(card,'on');
+ const wakeTimer=card._bootStartDelay;
+ check(!!wakeTimer&&!board.classList.contains('online')&&style(card,'.masthead').visibility==='hidden','screen wake starts with a black pre-roll');
+ document.dispatchEvent(new Event('visibilitychange'));
+ setScreen(card,'on');
+ check(card._bootStartDelay===wakeTimer,'duplicate wake signals do not restart the sequence');
+
+ setScreen(card,'off');setHidden(true);setScreen(card,'on');
+ check(preBlackened(card)&&!card._bootStartDelay,'screen on while the browser is hidden keeps standby');
+ setHidden(false);
+ const visibleWakeTimer=card._bootStartDelay;
+ check(!!visibleWakeTimer&&visibleWakeTimer!==wakeTimer&&!board.classList.contains('online'),'a rapid second real wake starts a new boot');
+
+ setHidden(true);setScreen(card,'off');setHidden(false);
+ check(preBlackened(card)&&!card._bootStartDelay,'visible page while the screen remains off keeps standby');
+ setScreen(card,'on');
+ check(!!card._bootStartDelay&&card._bootStartDelay!==visibleWakeTimer,'the last sleep signal clearing starts exactly one boot');
+ delete document.hidden;
+ card.remove();
+ check(!card._bootStartDelay&&!card._terminalTimer&&!card._timer,'disconnect clears timers');
+ const asleep=create(undefined,liveStates({'light.example_kiosk_screen':{state:'off',attributes:{}}}));
+ document.body.append(asleep);
+ check(preBlackened(asleep)&&!asleep._bootStartDelay&&!asleep._bootFailsafe,'a dashboard loaded while the screen is off waits for wake');
+ setScreen(asleep,'on');
+ check(!!asleep._bootStartDelay,'a dashboard loaded during standby starts on wake');
+ asleep.remove();
+ delete window.kioskSatellite;
+ const browser=create(undefined,liveStates({'light.example_kiosk_screen':{state:'off',attributes:{}}}));
+ document.body.append(browser);
+ check(!preBlackened(browser)&&!!browser._bootStartDelay,'ordinary browser starts while the Xiaomi display is off');
+ await sleep(1750);
+ const browserBoard=browser.shadowRoot.querySelector('.portrait');
+ check(visible(browser)&&!browserBoard.inert,'ordinary browser renders an interactive LCARS view while the tablet sleeps');
+ setScreen(browser,'on');setScreen(browser,'off');
+ check(visible(browser)&&!browser._bootStartDelay,'Xiaomi screen changes do not blank or reboot a browser');
+ browser.remove();
+ const watchdog=create(new Promise(()=>{}));document.body.append(watchdog);await sleep(250);
+ clearTimeout(watchdog._bootTimer);watchdog._bootTimer=null;
+ for(const animation of watchdog.shadowRoot.getAnimations())animation.pause();
+ await sleep(4100);
+ check(visible(watchdog)&&!watchdog.shadowRoot.querySelector('.portrait').inert,'watchdog restores display and controls');watchdog.remove();
+ return checks;
+})().then(checks=>({ok:true,checks}),error=>({ok:false,error:String(error),checks}));
+if(!new URLSearchParams(location.search).has('preview')) window.bootTests.then(result=>{const report=document.createElement('pre');report.id='test-report';report.style.cssText='position:fixed;inset:0;z-index:9999;overflow:auto;background:black;color:white;font:16px monospace;white-space:pre-wrap';report.textContent=JSON.stringify(result,null,2);document.body.append(report);});
+</script>
