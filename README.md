@@ -32,7 +32,7 @@ The shared source has example entity IDs and needs adaptation to your own instal
 ## Take a look
 
 - [`www/lcars-console-v2.6.js`](www/lcars-console-v2.6.js) — custom card source, based on the v2.7.22 snapshot.
-- [Try the live dashboard preview](https://iluminanti.github.io/lcars-dashboard-public/tests/boot-sequence.html?preview) — a fixture with fictional data and placeholder slots rather than the original native control cards. The [fixture source](tests/boot-sequence.html) also runs locally with `?preview`.
+- [Try the live dashboard preview](https://iluminanti.github.io/lcars-dashboard-public/tests/boot-sequence.html?preview) — a fixture with fictional data and placeholder slots rather than the original native control cards. To run the fixture locally, open `tests/boot-sequence.html?preview` in a browser.
 
 To experiment in Home Assistant, serve the JavaScript as a Lovelace module and use `custom:lcars-console-v26r22` in a dashboard. Read the source and replace example entity IDs with your own; provide your own slot cards and review every action before connecting real devices. Some features expect system monitor, kiosk, weather, ZHA and a Butler-style monitoring setup. Missing integrations can show unavailable data.
 
