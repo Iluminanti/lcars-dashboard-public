@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "To cite this project, use the details below."
+type: software
+title: "LCARS Dashboard for Home Assistant and COM BADGE design guide"
+authors:
+  - family-names: "Polasek"
+    given-names: "Marko"
+    website: "https://github.com/Iluminanti"
+repository-code: "https://github.com/Iluminanti/lcars-dashboard-public"
+abstract: >-
+  LCARS is a Home Assistant dashboard designed for a wall-mounted Xiaomi Redmi Pad. LUNA is an optional Kiosk Satellite voice skin. The COM BADGE guide adapts the layout to the Apple Watch Ultra 2 Photos face and other screens. Its instruments are static illustrations. The watch supplies the clock and Assist complication.
+keywords:
+  - Home Assistant
+  - Kiosk Satellite
+  - LCARS
+  - LUNA
+  - COM BADGE
+  - Xiaomi Redmi Pad
+  - Apple Watch Ultra 2
