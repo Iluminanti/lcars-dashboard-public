@@ -4,4 +4,4 @@ Read README.md and docs/com-badge.md. Keep the example in www/ free of personal 
 
 ## Attribution
 
-Preserve attribution and applicable licences. Marko Polášek (Iluminanti) designed the system and interfaces and led the visual direction. OpenAI Codex assisted with implementation. See [CITATION.cff](CITATION.cff) and [reuse terms](README.md#credit-and-reuse).
+Preserve attribution and applicable licences. Marko Polasek (Iluminanti) designed the system and interfaces and led the visual direction. OpenAI Codex assisted with implementation. See [CITATION.cff](CITATION.cff) and [reuse terms](README.md#credit-and-reuse).

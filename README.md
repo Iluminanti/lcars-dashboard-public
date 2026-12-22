@@ -60,7 +60,7 @@ LCARS and Star Trek are the property of their respective rights holders. This in
 
 Made for fun, shared for inspiration. If you build something with it, I’d love to see it. 😄
 
-**Marko Polášek** · [Iluminanti](https://github.com/Iluminanti)<br>
+**Marko Polasek** · [Iluminanti](https://github.com/Iluminanti)<br>
 Code assisted by OpenAI Codex.
 
 *Live long and prosper. 🖖*

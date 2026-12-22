@@ -80,4 +80,4 @@ On my watch, tapping Assist starts a separate Home Assistant conversation. LUNA 
 
 *P.S. We’re living in the future. I just wanted mine to look a little more like Star Trek. 🖖*
 
-[Marko Polášek · Iluminanti](https://github.com/Iluminanti) · [Guide and artwork · CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Reuse details](../README.md#credit-and-reuse)
+[Marko Polasek · Iluminanti](https://github.com/Iluminanti) · [Guide and artwork · CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Reuse details](../README.md#credit-and-reuse)
