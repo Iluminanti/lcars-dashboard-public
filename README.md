@@ -12,7 +12,7 @@ I wanted a Starfleet bridge. I had a Xiaomi Redmi Pad and Home Assistant. So… 
 
 ## One home, three ways in
 
-[LCARS · The wall](#life-aboard) · [LUNA · The voice](https://github.com/Iluminanti/luna-voice-skin-public) · [COM BADGE · The wrist](docs/com-badge.md)
+[LCARS · The wall](https://github.com/Iluminanti/lcars-dashboard-public) · [LUNA · The voice](https://github.com/Iluminanti/luna-voice-skin-public) · [COM BADGE · The wrist](https://github.com/Iluminanti/lcars-dashboard-public/blob/main/docs/com-badge.md)
 
 “How warm is the atelier?” I ask that a lot. How I get the answer depends on where I am and whether I have a hand free.
 

@@ -76,7 +76,7 @@ For example, if your usable plot width is 150 px, a first pass at its height is 
 
 On my watch, tapping Assist starts a separate Home Assistant conversation. LUNA stays on the tablet.
 
-[LCARS · The wall](../README.md#one-home-three-ways-in) · [LUNA · The voice](https://github.com/Iluminanti/luna-voice-skin-public#from-the-wall-to-the-wrist) · [COM BADGE · The wrist](#start-with-the-controls)
+[LCARS · The wall](https://github.com/Iluminanti/lcars-dashboard-public) · [LUNA · The voice](https://github.com/Iluminanti/luna-voice-skin-public) · [COM BADGE · The wrist](https://github.com/Iluminanti/lcars-dashboard-public/blob/main/docs/com-badge.md)
 
 *P.S. We’re living in the future. I just wanted mine to look a little more like Star Trek. 🖖*
 
