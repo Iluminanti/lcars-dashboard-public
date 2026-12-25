@@ -2,6 +2,8 @@
 
 I couldn’t get a real Starfleet communicator. So I started playing with my Apple Watch Ultra 2. 😄
 
+[**Browse all 24 backgrounds**](com-badge/README.md) · **[Download ZIP](https://raw.githubusercontent.com/Iluminanti/lcars-dashboard-public/main/docs/com-badge/com-badge-v3.13.zip)** · 471 KB · v3.13
+
 **Design your own watch background** using a fixed frame and a changing instrument. This guide includes the measurements and examples I used, so you can adapt the idea to another screen.
 
 **[Watch colours](#watch-colours)** · [See the grid](#start-with-the-controls) · [Build your own](#build-your-own-grid) · [Apple Watch measurements](#apple-watch-ultra-2-measurements)
@@ -13,6 +15,8 @@ I couldn’t get a real Starfleet communicator. So I started playing with my App
 What I like about the second glance is that it feels like time has passed on the same instrument. A channel opens, a signal appears, then there’s a star chart. Your eye goes straight to the change.
 
 ## Watch colours
+
+Save the PNGs to Photos and select them in the Watch app. Keep the same centred crop and zoom for each picture.
 
 On my Apple Watch Ultra 2 I use the **Photos** face. I picked **Sunflower** for the time, then matched the artwork to it. That’s why the clock, LCARS title and Assist look like they belong together.
 

@@ -24,6 +24,8 @@ I wanted a Starfleet bridge. I had a Xiaomi Redmi Pad and Home Assistant. So… 
 
 All three work independently. Home Assistant supplies the live information.
 
+[**COM BADGE · Browse all 24 Apple Watch backgrounds**](docs/com-badge/README.md) · [Download ZIP](https://raw.githubusercontent.com/Iluminanti/lcars-dashboard-public/main/docs/com-badge/com-badge-v3.13.zip)
+
 ## Life aboard
 
 - **The terminal** cycles through system and connection information. Try tapping LCARS ACCESS.
